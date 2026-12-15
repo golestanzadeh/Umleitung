@@ -325,6 +325,8 @@ function statusDateTime(date, time, fallback) {
   if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== d) return null;
   if (!t) return d + "T" + fallback;
   const m = /^(\d{1,2}):(\d{2})(?::00)?$/.exec(t);
+  // 24:00 is the end of the stated civil day in the source API.
+  if (m && +m[1] === 24 && +m[2] === 0 && fallback === "23:59") return d + "T23:59";
   if (!m || +m[1] > 23 || +m[2] > 59) return null;
   return d + "T" + m[1].padStart(2,"0") + ":" + m[2];
 }
