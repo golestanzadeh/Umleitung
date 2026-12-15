@@ -311,19 +311,33 @@ function fmtDT(dateStr, timeStr){
   </span>`;
 }
 
-// تابع تشخیص رنگ وضعیت هوشمند بر اساس تاریخ (امروز، آینده، گذشته)
-function getStatusColor(startDate, endDate) {
-  const today = "2026-08-16"; // تاریخ جاری سیستم
-  const start = String(startDate || "").trim();
-  const end = String(endDate || "").trim();
+// Compare local civil date/time in Germany, independent of browser timezone.
+const berlinClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Europe/Berlin", year: "numeric", month: "2-digit",
+  day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+});
 
-  if (start === today || (start <= today && end >= today)) {
-    return "#16a34a"; // سبز: فعال امروز
-  } else if (start > today) {
-    return "#2563eb"; // آبی: آینده
-  } else {
-    return "#94a3b8"; // خاکستری: گذشته
-  }
+function statusDateTime(date, time, fallback) {
+  const d = String(date ?? "").trim();
+  const t = String(time ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  const parsed = new Date(d + "T00:00:00Z");
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== d) return null;
+  if (!t) return d + "T" + fallback;
+  const m = /^(\d{1,2}):(\d{2})(?::00)?$/.exec(t);
+  if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  return d + "T" + m[1].padStart(2,"0") + ":" + m[2];
+}
+
+function getStatusColor(startDate, endDate, startTime, endTime, now = new Date()) {
+  const parts = Object.fromEntries(berlinClock.formatToParts(now).map(p => [p.type,p.value]));
+  const current = parts.year + "-" + parts.month + "-" + parts.day + "T" + parts.hour + ":" + parts.minute;
+  const start = statusDateTime(startDate, startTime, "00:00");
+  const end = statusDateTime(endDate, endTime, "23:59");
+  if (!start || !end || start > end) return "#d97706"; // Unknown/invalid interval
+  if (current < start) return "#2563eb";
+  if (current > end) return "#94a3b8";
+  return "#16a34a";
 }
 
 function card(r){
@@ -336,7 +350,7 @@ function card(r){
   const umleitung = norm(r.detour);
   const hinweise = norm(r.hinweise);
 
-  const stripeColor = getStatusColor(r.startDate, r.endDate);
+  const stripeColor = getStatusColor(r.startDate, r.endDate, r.startTime, r.endTime);
 
   const pdf = String(r.pdf || "").trim();
   const pdfHtml = pdf
