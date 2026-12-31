@@ -60,7 +60,7 @@ function dsBuild(events,m,mSHA,g,gSHA,start,end,env){
   const groups={},out={};for(const e of events){
     if(e.status!=="confirmed")continue;
     const dates=e.start_date?dsDays(e.start_date,dsAddDay(e.end_date,-1)):[env.local(e.start).slice(0,10)];
-    for(const day of dates)if(day>=start&&day>=DS_START&&day<=end)(groups[day]??=[]).push(e);
+    for(const day of dates)if(day>=start&&day>=DS_START&&day<=end)(groups[day]||(groups[day]=[])).push(e);
   }
   for(const day of Object.keys(groups).sort()){
     const es=groups[day],base={date:day,weekday:dsWeek(day),quality:"unresolved",planned:dsNull(),actual:dsNull(),actual_status:"not_observed"};
@@ -80,9 +80,9 @@ function dsValidate(ledger,env){
 }
 function dsMerge(ledger,records,capturedAt,env){
   dsValidate(ledger,env);if(!Number.isFinite(Date.parse(capturedAt)))throw Error("bad capture time");
-  let result=JSON.parse(JSON.stringify(ledger));result.schema_version??=1;result.days??={};let changed=Object.keys(ledger).length===0;
+  let result=JSON.parse(JSON.stringify(ledger));if(result.schema_version==null)result.schema_version=1;if(result.days==null)result.days={};let changed=Object.keys(ledger).length===0;
   for(let [day,rec] of Object.entries(records)){
-    let h=result.days[day]??=[],fp=dsHash(rec,env);
+    let h=result.days[day]||(result.days[day]=[]),fp=dsHash(rec,env);
     if(h.length&&h[h.length-1].fingerprint===fp)continue;
     let prev=[...h].reverse().find(x=>["matched_plan","provisional_corrected_plan","calendar_only"].includes(x.record.quality));
     h.push({revision:h.length+1,captured_at:capturedAt,fingerprint:fp,record:rec,previous_reliable_revision:prev?.revision??null});changed=true;
