@@ -1,0 +1,21 @@
+const fs=require("fs"),vm=require("vm"),crypto=require("crypto"),assert=require("node:assert/strict");
+const ctx=vm.createContext({console,Date,JSON,Number,Math,Set,Map,Error,Object,Array,String,RegExp});
+vm.runInContext(fs.readFileSync(__dirname+"/Engine.gs","utf8"),ctx);
+const D="2027-02-01",T="9876543",U="7654321",K="dated",V="dated2",NOW="2027-02-01T03:30:00+01:00";
+const env={hash:s=>crypto.createHash("sha256").update(s).digest("hex"),local:s=>s};
+const mk=(id,start,end,desc)=>({duty_id:id,start,end,end_day_offset:0,valid_dates:[D],operational_status:"SOURCE_GEOMETRY_LABEL_CONTINUITY_PASS",description:desc,official:{km:"5.000",paid:"1.00",driving:"1.00",pause:"0.00"},activities:[{kind:"trip",start,end}]});
+const m={metadata:{status:"PRODUCTION_AUTHORIZED"},calendar_index:{[D]:{[T]:K,[U]:V}},duties:{[K]:mk(T,"06:00","07:00","a"),[V]:mk(U,"16:00","17:00","b")}};
+const event=(id,summary,start,end,description="")=>({id,summary,status:"confirmed",start:D+"T"+start+":00+01:00",end:D+"T"+end+":00+01:00",description});
+const a=event("a",T,"06:00","07:00","a"),b=event("b",U,"16:00","17:00","b"),training=event("t","UVV-Online, synthetic example","08:00","15:30");
+const build=events=>ctx.dsBuild(events,m,"synthetic",D,D,env)[D];
+let tests=0;function test(label,fn){fn();tests++;console.log("PASS",label);}
+test("opaque nonstandard duty ID",()=>assert.equal(build([a]).quality,"matched_plan"));
+test("training + duty: one workday and only verified duty pay",()=>{const r=build([training,a]); assert.equal(r.planned.paid_minutes,60);assert.equal(r.evidence.training_events[0].duration_minutes,450);assert(r.issues.includes("TRAINING_PAID_TIME_NOT_INCLUDED"));const l=ctx.dsMerge({}, {[D]:r},NOW,env);assert.equal(ctx.dsReport(l,D,D,env).day_counts.duty,1);});
+test("training only: one workday, undefined metrics",()=>{const r=build([training]);assert.equal(r.kind,"duty");assert(Object.values(r.planned).every(v=>v===null));ctx.dsValidateRecord(r);});
+test("two distinct non-overlapping duty IDs aggregate once",()=>{const r=build([b,training,a]);assert.equal(r.planned.paid_minutes,120);assert.equal(r.planned.total_meters,10000);assert.equal(r.duty_numbers.length,2);ctx.dsValidateRecord(r);const l=ctx.dsMerge({}, {[D]:r},NOW,env);assert.equal(ctx.dsReport(l,D,D,env).day_counts.duty,1);});
+test("overlap fails closed",()=>assert.equal(build([a,{...training,start:D+"T06:30:00+01:00"}]).kind,"conflict"));
+test("unknown timed entry fails closed with driving",()=>assert.equal(build([a,{...training,summary:"unknown"}]).kind,"conflict"));
+test("unknown duty cannot get another duty's metrics",()=>assert.equal(build([{...a,summary:"9999999"}]).planned.total_meters,null));
+test("duplicate ID fails closed",()=>assert.equal(build([a,{...a,id:"duplicate"}]).kind,"conflict"));
+test("idempotent ordered multi-event input",()=>{const r=build([a,training,b]);const l=ctx.dsMerge({}, {[D]:r},NOW,env);assert.equal(ctx.dsCanonical(l),ctx.dsCanonical(ctx.dsMerge(l,{[D]:build([b,a,training])},NOW,env)));});
+console.log("Synthetic special-duty tests:",tests);
